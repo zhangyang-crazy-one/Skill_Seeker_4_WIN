@@ -12,6 +12,14 @@ Usage:
 import os
 import sys
 import json
+
+# Fix UTF-8 encoding for Windows console (BUG #5 fix)
+if sys.platform == 'win32':
+    try:
+        sys.stdout.reconfigure(encoding='utf-8')
+        sys.stderr.reconfigure(encoding='utf-8')
+    except:
+        pass
 import time
 import re
 import argparse
@@ -751,6 +759,16 @@ class DocToSkillConverter:
         lines = []
         lines.append(f"# {self.name.title()} - {category.replace('_', ' ').title()}\n")
         lines.append(f"**Pages:** {len(pages)}\n")
+
+        # Phase 2.1: Add global table of contents for files with >5 pages
+        if len(pages) > 5:
+            lines.append("\n## Contents\n")
+            for page in pages:
+                # Create anchor-friendly title
+                anchor = page['title'].lower().replace(' ', '-').replace('/', '-').replace('.', '')
+                lines.append(f"- [{page['title']}](#{anchor})")
+            lines.append("")
+
         lines.append("---\n")
         
         for page in pages:
@@ -791,123 +809,195 @@ class DocToSkillConverter:
         print(f"  ✓ {category}.md ({len(pages)} pages)")
     
     def create_enhanced_skill_md(self, categories, quick_ref):
-        """Create SKILL.md with actual examples (IMPROVED)"""
-        description = self.config.get('description', f'Comprehensive assistance with {self.name}')
-        
-        # Extract actual code examples from docs
+        """Create SKILL.md following Anthropic best practices"""
+        # Phase 1.2 + Phase 2.2: Enhanced description with trigger keywords
+        base_description = self.config.get('description', f'Comprehensive assistance with {self.name}')
+
+        # Add trigger keywords if not present
+        if 'use when' not in base_description.lower():
+            # Phase 2.2 fix: Remove trailing period to avoid double periods
+            base = base_description.rstrip('.')
+            description = f"{base}. Use when working with {self.name}, implementing {self.name} solutions, or when the user mentions {self.name}"
+        else:
+            description = base_description
+
+        # Extract high-quality code examples (< 300 chars, with language)
         example_codes = []
         for pages in categories.values():
-            for page in pages[:3]:  # First 3 pages per category
-                for sample in page.get('code_samples', [])[:2]:  # First 2 samples per page
+            for page in pages[:3]:
+                for sample in page.get('code_samples', [])[:2]:
                     code = sample.get('code', sample if isinstance(sample, str) else '')
                     lang = sample.get('language', 'unknown')
-                    if len(code) < 200 and lang != 'unknown':
+                    # Only quality examples: 20-300 chars, known language
+                    if 20 < len(code) < 300 and lang != 'unknown':
                         example_codes.append((lang, code))
-                    if len(example_codes) >= 10:
+                    if len(example_codes) >= 8:
                         break
-                if len(example_codes) >= 10:
+                if len(example_codes) >= 8:
                     break
-            if len(example_codes) >= 10:
+            if len(example_codes) >= 8:
                 break
-        
+
+        # Phase 1.3 & 1.4: Restructured, concise template following best practices
         content = f"""---
 name: {self.name}
 description: {description}
 ---
 
-# {self.name.title()} Skill
+# {self.name.title()}
 
-Comprehensive assistance with {self.name} development, generated from official documentation.
-
-## When to Use This Skill
-
-This skill should be triggered when:
-- Working with {self.name}
-- Asking about {self.name} features or APIs
-- Implementing {self.name} solutions
-- Debugging {self.name} code
-- Learning {self.name} best practices
-
-## Quick Reference
-
-### Common Patterns
+## Quick start
 
 """
-        
-        # Add actual quick reference patterns
-        if quick_ref:
-            for i, pattern in enumerate(quick_ref[:8], 1):
-                content += f"**Pattern {i}:** {pattern.get('description', 'Example pattern')}\n\n"
-                content += "```\n"
-                content += pattern.get('code', '')[:300]
-                content += "\n```\n\n"
-        else:
-            content += "*Quick reference patterns will be added as you use the skill.*\n\n"
-        
-        # Add example codes from docs
+
+        # Concise quick start with best examples
         if example_codes:
-            content += "### Example Code Patterns\n\n"
-            for i, (lang, code) in enumerate(example_codes[:5], 1):
-                content += f"**Example {i}** ({lang}):\n```{lang}\n{code}\n```\n\n"
-        
-        content += f"""## Reference Files
+            content += f"Use {self.name} for your tasks:\n\n"
+            # Show top 2 examples for quick start
+            for i, (lang, code) in enumerate(example_codes[:2], 1):
+                content += f"```{lang}\n{code}\n```\n\n"
+        elif quick_ref:
+            content += "Common pattern:\n\n```\n"
+            content += quick_ref[0].get('code', '')[:200]
+            content += "\n```\n\n"
+        else:
+            content += f"Start with the getting-started guide in [references/](references/).\n\n"
 
-This skill includes comprehensive documentation in `references/`:
+        # Reference map (progressive disclosure)
+        content += "## Reference guides\n\n"
 
-"""
-        
+        # Organize by common patterns: getting-started, core, advanced, troubleshooting
+        ref_categories = {
+            'getting-started': [],
+            'core': [],
+            'api': [],
+            'guides': [],
+            'advanced': [],
+            'troubleshooting': [],
+            'other': []
+        }
+
         for cat in sorted(categories.keys()):
-            content += f"- **{cat}.md** - {cat.replace('_', ' ').title()} documentation\n"
-        
-        content += """
-Use `view` to read specific reference files when detailed information is needed.
+            cat_lower = cat.lower()
+            # Phase 2.2: Improved categorization with llms-txt recognition
+            if any(x in cat_lower for x in ['llms', 'llms-txt', 'llmstxt']):
+                # llms.txt files are comprehensive - treat as core documentation
+                ref_categories['core'].append(cat)
+            elif any(x in cat_lower for x in ['getting', 'start', 'quick', 'intro', 'tutorial']):
+                ref_categories['getting-started'].append(cat)
+            elif any(x in cat_lower for x in ['api', 'reference']):
+                ref_categories['api'].append(cat)
+            elif any(x in cat_lower for x in ['guide', 'how']):
+                ref_categories['guides'].append(cat)
+            elif any(x in cat_lower for x in ['advanced', 'optimize', 'performance']):
+                ref_categories['advanced'].append(cat)
+            elif any(x in cat_lower for x in ['troubleshoot', 'debug', 'error', 'faq']):
+                ref_categories['troubleshooting'].append(cat)
+            elif any(x in cat_lower for x in ['core', 'basic', 'essential']):
+                ref_categories['core'].append(cat)
+            else:
+                ref_categories['other'].append(cat)
 
-## Working with This Skill
+        # Display organized references
+        for section, cats in ref_categories.items():
+            if cats:
+                section_title = section.replace('-', ' ').title()
+                content += f"**{section_title}**: "
+                if len(cats) == 1:
+                    content += f"See [{cats[0]}.md](references/{cats[0]}.md)\n\n"
+                else:
+                    content += "\n"
+                    for cat in cats:
+                        cat_title = cat.replace('_', ' ').title()
+                        content += f"- [{cat_title}](references/{cat}.md)\n"
+                    content += "\n"
 
-### For Beginners
-Start with the getting_started or tutorials reference files for foundational concepts.
+        # Phase 3.1 & 3.2: Add workflow patterns and enhanced examples
+        workflow_detected = self._detect_workflow_needs(categories)
 
-### For Specific Features
-Use the appropriate category reference file (api, guides, etc.) for detailed information.
+        if workflow_detected:
+            content += self._generate_workflow_section(workflow_detected)
 
-### For Code Examples
-The quick reference section above contains common patterns extracted from the official docs.
+        # More examples if available (Phase 3.3: Enhanced with input/output pattern)
+        if len(example_codes) > 2:
+            content += "## Common patterns\n\n"
+            for i, (lang, code) in enumerate(example_codes[2:6], 1):  # Show 3-6
+                content += f"**Pattern {i}**:\n```{lang}\n{code}\n```\n\n"
 
-## Resources
-
-### references/
-Organized documentation extracted from official sources. These files contain:
-- Detailed explanations
-- Code examples with language annotations
-- Links to original documentation
-- Table of contents for quick navigation
-
-### scripts/
-Add helper scripts here for common automation tasks.
-
-### assets/
-Add templates, boilerplate, or example projects here.
-
-## Notes
-
-- This skill was automatically generated from official documentation
-- Reference files preserve the structure and examples from source docs
-- Code examples include language detection for better syntax highlighting
-- Quick reference patterns are extracted from common usage examples in the docs
-
-## Updating
-
-To refresh this skill with updated documentation:
-1. Re-run the scraper with the same configuration
-2. The skill will be rebuilt with the latest information
-"""
-        
         filepath = os.path.join(self.skill_dir, "SKILL.md")
         with open(filepath, 'w', encoding='utf-8') as f:
             f.write(content)
-        
-        print(f"  ✓ SKILL.md (enhanced with {len(example_codes)} examples)")
-    
+
+        print(f"  ✓ SKILL.md ({len(content.splitlines())} lines, {len(example_codes)} examples)")
+
+    def _detect_workflow_needs(self, categories):
+        """Phase 3.1: Detect if skill would benefit from workflow patterns"""
+        workflow_indicators = {
+            'setup': False,
+            'multi_step': False,
+            'configuration': False,
+            'conditional': False
+        }
+
+        # Analyze category names and page titles for workflow indicators
+        for cat_name, pages in categories.items():
+            cat_lower = cat_name.lower()
+
+            # Setup/Installation workflows
+            if any(x in cat_lower for x in ['install', 'setup', 'getting-started', 'quick']):
+                workflow_indicators['setup'] = True
+
+            # Configuration workflows
+            if any(x in cat_lower for x in ['config', 'settings', 'customize']):
+                workflow_indicators['configuration'] = True
+
+            # Check page content for multi-step processes
+            for page in pages[:5]:  # Sample first 5 pages
+                content = page.get('content', '').lower()
+                title = page.get('title', '').lower()
+
+                # Multi-step indicators
+                if any(x in content or x in title for x in ['step 1', 'first,', 'then,', 'workflow', 'process']):
+                    workflow_indicators['multi_step'] = True
+
+                # Conditional indicators
+                if any(x in content for x in ['if you', 'depending on', 'choose between', 'two options']):
+                    workflow_indicators['conditional'] = True
+
+        # Only return if we detected meaningful workflow needs
+        if any(workflow_indicators.values()):
+            return workflow_indicators
+        return None
+
+    def _generate_workflow_section(self, workflow_indicators):
+        """Phase 3.1 & 3.2: Generate appropriate workflow guidance"""
+        content = ""
+
+        # Phase 3.1: Setup workflow with checklist
+        if workflow_indicators.get('setup'):
+            content += """## Getting started workflow
+
+Follow these steps to get up and running:
+
+1. **Installation** - See [references/](references/) for setup instructions
+2. **Configuration** - Review configuration options for your use case
+3. **First example** - Try the Quick start examples above
+4. **Explore** - Browse Reference guides for advanced features
+
+"""
+
+        # Phase 3.2: Conditional workflow guidance
+        if workflow_indicators.get('conditional'):
+            content += """## Choosing the right approach
+
+**New to {name}?** → Start with Getting Started guides
+**Integrating into existing project?** → See API reference
+**Troubleshooting issues?** → Check Troubleshooting section
+
+""".replace('{name}', self.name)
+
+        return content
+
     def create_index(self, categories):
         """Create navigation index"""
         lines = []

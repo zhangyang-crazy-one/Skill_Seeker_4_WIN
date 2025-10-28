@@ -5,6 +5,15 @@ Quickly estimates how many pages a config will scrape without downloading conten
 """
 
 import sys
+
+# Fix UTF-8 encoding for Windows console (BUG #5 fix)
+if sys.platform == 'win32':
+    try:
+        sys.stdout.reconfigure(encoding='utf-8')
+        sys.stderr.reconfigure(encoding='utf-8')
+    except:
+        pass
+
 import requests
 from bs4 import BeautifulSoup
 from urllib.parse import urljoin, urlparse

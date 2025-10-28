@@ -1,0 +1,23 @@
+{
+  "name": "index-tts",
+  "description": "IndexTTS2 emotionally expressive zero-shot text-to-speech synthesis with duration control. Use for voice generation, emotional speech synthesis, TTS model training, video dubbing, and audio production",
+  "base_url": "https://index-tts.github.io/index-tts2.github.io/",
+  "selectors": {
+    "main_content": "main, article, .content, body",
+    "title": "h1, title",
+    "code_blocks": "pre code, pre"
+  },
+  "url_patterns": {
+    "include": [],
+    "exclude": []
+  },
+  "categories": {
+    "getting-started": ["installation", "quick", "start", "setup"],
+    "api": ["api", "reference", "class", "function"],
+    "examples": ["example", "demo", "sample", "tutorial"],
+    "training": ["train", "dataset", "model"],
+    "inference": ["inference", "generation", "synthesis"]
+  },
+  "rate_limit": 0.5,
+  "max_pages": 50
+}
